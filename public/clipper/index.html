@@ -1927,11 +1927,11 @@
           <button class="btn ghost" id="copyAiOut">Copy result</button>
           <button class="btn ghost" id="applyAiOut" style="display:none">Apply to captions</button>
         </div>
-        <label class="f" for="geminiKey">Free Gemini API key (optional)</label>
+        <label class="f" for="geminiKey">Free Gemini API key (optional) — ek se zyada keys add kar sakte hain</label>
         <input type="password" id="geminiKey" placeholder="Paste your key — stays in your browser" autocomplete="off">
         <div class="btnRow">
-          <button class="btn ghost" id="saveKeyBtn">Save key in my browser</button>
-          <button class="btn danger" id="clearKeyBtn">Remove key</button>
+          <button class="btn ghost" id="saveKeyBtn">＋ Add key in my browser</button>
+          <button class="btn danger" id="clearKeyBtn">Remove all keys</button>
         </div>
         <p class="hint" id="keyMsg">Free key yahan se milti hai: Google AI Studio
           (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent)">aistudio.google.com/apikey</a>)
@@ -4643,6 +4643,33 @@ function localGenerate(type){
   }
   return "";
 }
+/* Several Gemini keys can be saved (one per line in storage). They take turns,
+   and when a key is refused or rate-limited the next one is tried. */
+var GM_MAX_KEYS = 10, gmNext = 0;
+function gmKeys(extra){
+  var raw = "";
+  try{ raw = localStorage.getItem("clipzylo_gemini_key") || ""; }catch(e){}
+  var list = raw.split(/[\s,]+/).filter(Boolean);
+  if(!list.length && extra) list = [extra];
+  return list.slice(0, GM_MAX_KEYS);
+}
+function gmFetch(fallbackKey, body){
+  var keys = gmKeys(fallbackKey), n = keys.length || 1, start = gmNext % n;
+  function attempt(i){
+    return fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+      method:"POST",
+      headers:{ "Content-Type":"application/json", "x-goog-api-key":keys[(start + i) % n] || "" },
+      body:body
+    }).then(function(r){
+      if(r.ok){ gmNext = (start + i + 1) % n; return r; }
+      return i + 1 < n ? attempt(i + 1) : r;
+    }, function(err){
+      if(i + 1 < n) return attempt(i + 1);
+      throw err;
+    });
+  }
+  return attempt(0);
+}
 function geminiGenerate(type, key){
   var asks = {
     hooks:"Write 10 scroll-stopping hooks (max 8 words each) for a short vertical clip. Numbered list only.",
@@ -4656,11 +4683,8 @@ function geminiGenerate(type, key){
     (type === "improve"
       ? "\nCaptions:\n" + ($("capText").value || transcriptExcerpt())
       : (transcriptExcerpt() ? "\nTranscript: " + transcriptExcerpt() : ""));
-  return fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
-    method:"POST",
-    headers:{ "Content-Type":"application/json", "x-goog-api-key":key },
-    body:JSON.stringify({ contents:[{ parts:[{ text:prompt }] }] })
-  }).then(function(r){
+  return gmFetch(key, JSON.stringify({ contents:[{ parts:[{ text:prompt }] }] })
+  ).then(function(r){
     return r.json().then(function(data){
       if(!r.ok) throw new Error((data.error && data.error.message) || ("Gemini error "+r.status));
       var parts = data.candidates && data.candidates[0] &&
@@ -4679,7 +4703,7 @@ Array.prototype.forEach.call(document.querySelectorAll("[data-gen]"), function(b
     out.classList.add("show"); out.textContent = "Ban raha hai…";
     $("aiOutBtns").style.display = "none";
     var key = "";
-    try{ key = localStorage.getItem("clipzylo_gemini_key") || ""; }catch(e){}
+    key = gmKeys()[0] || "";
     if(!key) key = $("geminiKey").value.trim();
     function show(text, note){
       out.textContent = (note ? note+"\n\n" : "") + text;
@@ -4712,14 +4736,20 @@ $("applyAiOut").addEventListener("click", function(){
 $("saveKeyBtn").addEventListener("click", function(){
   var key = $("geminiKey").value.trim();
   if(!key){ $("keyMsg").textContent = "Pehle key paste karein."; return; }
-  try{ localStorage.setItem("clipzylo_gemini_key", key); }catch(e){}
+  var gmList = gmKeys();
+  if(gmList.indexOf(key) >= 0){ $("keyMsg").textContent = "Ye key pehle se save hai."; return; }
+  if(gmList.length >= GM_MAX_KEYS){ $("keyMsg").textContent = "Zyada se zyada " + GM_MAX_KEYS + " keys save ho sakti hain — pehle Remove dabayein."; return; }
+  gmList.push(key);
+  try{ localStorage.setItem("clipzylo_gemini_key", gmList.join("\n")); }catch(e){}
   $("geminiKey").value = "";
-  $("keyMsg").textContent = "✔ Key sirf aap ke browser mein save ho gayi. Ab upar wale buttons Gemini use karenge.";
+  $("keyMsg").textContent = gmList.length > 1 ?
+    "✔ " + gmList.length + " keys sirf aap ke browser mein save hain — baari baari use hongi, ek ruk jaye to agli khud chal jayegi. Aur key add karni ho to dobara paste karke Add dabayein." :
+    "✔ Key sirf aap ke browser mein save ho gayi. Ab upar wale buttons Gemini use karenge. Aur keys bhi add kar sakte hain — sab mil kar kaam karengi.";
 });
 $("clearKeyBtn").addEventListener("click", function(){
   try{ localStorage.removeItem("clipzylo_gemini_key"); }catch(e){}
   $("geminiKey").value = "";
-  $("keyMsg").textContent = "Key hata di gayi. Local generator phir bhi chalega.";
+  $("keyMsg").textContent = "Saari keys hata di gayin. Local generator phir bhi chalega.";
 });
 
 
@@ -4963,7 +4993,7 @@ try{
   var savedProject = localStorage.getItem("clipzylo_project");
   if(savedProject) applyProject(JSON.parse(savedProject));
   if(localStorage.getItem("clipzylo_gemini_key"))
-    $("keyMsg").textContent = "✔ Gemini key aap ke browser mein save hai — upar wale buttons Gemini use karenge. Hatana ho to Remove dabayein.";
+    $("keyMsg").textContent = "✔ " + (gmKeys().length > 1 ? gmKeys().length + " Gemini keys" : "Gemini key") + " aap ke browser mein save hai — upar wale buttons Gemini use karenge. Hatana ho to Remove dabayein.";
 }catch(e){}
 drawThumbnail();
 
@@ -5243,8 +5273,7 @@ $("srtFile").addEventListener("change", function(){
 
 /* ---- caption translation (user's free Gemini key) ---- */
 function geminiKeyValue(){
-  var key = "";
-  try{ key = localStorage.getItem("clipzylo_gemini_key") || ""; }catch(e){}
+  var key = gmKeys()[0] || "";
   if(!key && $("geminiKey")) key = $("geminiKey").value.trim();
   return key;
 }
@@ -5282,13 +5311,10 @@ function p3GeminiTranslate(btn, msg, lang){
   var lines = state.transcript.map(function(s, i){ return (i + 1) + ". " + s.text; }).join("\n");
   btn.disabled = true; msg.className = "msg";
   msg.textContent = "🌍 Captions " + lang + " mein translate ho rahe hain… (sirf text Google ko jata hai, video nahi)";
-  fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
-    method:"POST",
-    headers:{ "Content-Type":"application/json", "x-goog-api-key":key },
-    body:JSON.stringify({ contents:[{ parts:[{ text:
+  gmFetch(key, JSON.stringify({ contents:[{ parts:[{ text:
       "Translate each numbered caption line into " + lang + ". Keep the same numbering and the same " +
       "number of lines, one line per number, natural spoken style for short videos. Return only the numbered lines.\n\n" + lines }] }] })
-  }).then(function(r){
+  ).then(function(r){
     return r.json().then(function(data){
       if(!r.ok) throw new Error((data.error && data.error.message) || ("Gemini error " + r.status));
       var parts = data.candidates && data.candidates[0] && data.candidates[0].content &&
@@ -12989,7 +13015,7 @@ function ydStart(){
   if(!yt.id){ ydSetMsg("Paste a YouTube video link first.", "err"); return; }
   if(ydSource() === "api" && !ydKey()){
     ydSetMsg("Add your API key in Settings first — the guide there shows how to get one.", "err");
-    ydOpenSettings("Paste your API key here, then press Save key.");
+    ydOpenSettings("Paste your API key here, then press Add key.");
     return;
   }
   var range = yd.mode === "range" ? ydRangeInts() : null;
@@ -13018,6 +13044,8 @@ function ydStart(){
         lkProgress(true, "Step 1 of 2 — that key could not be used, trying your next key…", null);
         return begin(i + 1);
       }
+      if(e && YD_NEXT_KEY[e.ydCode] && keys.length > 1)
+        throw ydErr("None of your " + keys.length + " saved keys could be used. The last one said: " + e.message, e.ydCode);
       throw e;
     });
   }
