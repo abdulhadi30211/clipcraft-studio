@@ -35,3 +35,4 @@ use the editor.
 - YouTube downloads never use a site-owned key: the visitor's own VidKraken key arrives per request in the `Authorization` header of `/api/yt/*` and is never stored server-side. Why: each visitor brings their own key.
 - `/api/yt/file` fetches only the file address VidKraken reports for the caller's job, never a caller-supplied URL. Why: prevents the route being used as an open proxy.
 - yt-dlp cannot run on the app's server (Workers runtime); it runs only in the visitor's local helper `public/clipper/clipzylo-ytdlp-helper.py`, which mirrors the start/status/file shape of `/api/yt/*`.
+- Clipper wording is bilingual: messages built in code use `tx(english, romanUrdu)`, and fixed page text is English in the HTML with its Roman Urdu twin in `UI_TEXT_PAIRS` / `UI_ATTR_PAIRS` (page order). Why: English mode must contain no Roman Urdu, and the language switch must keep working.
