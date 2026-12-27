@@ -3350,7 +3350,16 @@ function clipKeptDur(){
   }
   return { planned:planned, kept:activeSegments().reduce(function(a,x){ return a + (x[1]-x[0]); }, 0), pending:false };
 }
+function clipFinalLen(){
+  try{ return Math.max(0, clipKeptDur().kept); }catch(e){ return Math.max(0, state.end - state.start); }
+}
+var candSilShown = null;
 function renderClipLen(){
+  /* found-clip cards say whether their length is before pause cutting */
+  if(candSilShown !== null && candSilShown !== !!state.removeSilences &&
+     state.candidates && state.candidates.length && typeof renderCandidates === "function"){
+    try{ renderCandidates(); }catch(e){}
+  }
   var el = $("clipLen"); if(!el) return;
   var d = { planned:state.end - state.start, kept:state.end - state.start, pending:false };
   try{ d = clipKeptDur(); }catch(e){}
@@ -3983,6 +3992,7 @@ function captureCandidateThumbs(){
   v.addEventListener("error", function(){}, { once:true });
 }
 function renderCandidates(){
+  candSilShown = !!state.removeSilences;
   var list = $("candList"); list.innerHTML = "";
   var sorted = state.candidates.slice();
   if(state.candSort === "duration") sorted.sort(function(a,b){ return (a.end-a.start)-(b.end-b.start); });
@@ -3995,7 +4005,7 @@ function renderCandidates(){
     b.innerHTML = (c.thumb ? '<img class="cthumb" alt="" src="'+c.thumb+'">' : "") +
       '<span class="score'+cls+'">'+c.score+'</span>' +
       '<span class="cmeta"><b>Clip '+(i+1)+' · '+fmt(c.start)+' → '+fmt(c.end)+
-      ' ('+Math.round(c.end-c.start)+'s)</b>' +
+      ' ('+(state.removeSilences ? tx("up to ", "zyada se zyada ") : "")+Math.round(c.end-c.start)+'s)</b>' +
       '<span class="reasons">'+escapeHtml(c.reasons.join(" · "))+'</span>'+subHtml(c)+'</span>';
     b.addEventListener("click", function(){
       state.start = c.start; state.end = c.end;
@@ -4836,7 +4846,7 @@ $("qualityBtn").addEventListener("click", function(){
   btn.disabled = true; btn.textContent = tx("Checking…", "Check ho raha hai…");
   var rows = [];
   function row(ok, title, detail){ rows.push({ok:ok,title:title,detail:detail}); }
-  var clipDur = Math.max(0, state.end-state.start);
+  var clipDur = clipFinalLen();
   row(clipDur>=7 && clipDur<=60, "Clip length "+clipDur.toFixed(1)+"s",
       clipDur<7 ? tx("Very short — 15–30s usually does better.", "Bohat chhota hai — 15–30s aam tor par behtar chalta hai.") :
       clipDur>60 ? tx("Longer than 60s will not count as a Short.", "60s se lamba Shorts mein nahi aayega.") : tx("In the right range for Shorts/Reels.", "Shorts/Reels ke liye sahi range mein hai."));
@@ -5693,7 +5703,7 @@ $("postingPackBtn").addEventListener("click", function(){
     "\n\nHASHTAGS\n" + selectedTags() +
     "\n\nPINNED COMMENT\n" + pinned +
     "\n\nCLIP\n" + fmt(state.start) + " → " + fmt(state.end) + " (" +
-    Math.max(0, state.end - state.start).toFixed(1) + "s, " + state.aspect + ")" +
+    clipFinalLen().toFixed(1) + "s, " + state.aspect + ")" +
     "\n\nMade free with ClipZylo — no watermark.";
   downloadBlob(new Blob([pack], { type:"text/plain" }), "clipzylo-posting-pack.txt");
 });
@@ -7660,7 +7670,7 @@ function p3PostingPackText(title){
     "\n\nHASHTAGS\n" + selectedTags() +
     "\n\nPINNED COMMENT\n" + pinned +
     "\n\nCLIP\n" + fmt(state.start) + " → " + fmt(state.end) + " (" +
-    Math.max(0, state.end - state.start).toFixed(1) + "s, " + state.aspect + ")" +
+    clipFinalLen().toFixed(1) + "s, " + state.aspect + ")" +
     "\n\nMade free with ClipZylo — no watermark.";
 }
 async function p3Autopilot(){
@@ -7982,10 +7992,11 @@ async function p3AnalyzeHook(){
       $("whisperBtn").scrollIntoView({ behavior:"smooth", block:"center" });
       $("whisperMsg").textContent = tx("Press “AI Auto Captions” here — the model is downloaded the first time, then cached.", "Yahan “AI Auto Captions” dabayein — pehli dafa model download hoga, phir cache.");
     }});
-  /* length: 10 */
-  if(clipDur >= 12 && clipDur <= 45) score += 10;
-  else if(clipDur <= 60) score += 6;
-  else warnings.push({ title:tx("⚠️ The clip is very long (", "⚠️ Clip bohat lamba hai (") + Math.round(clipDur) + "s)",
+  /* length: 10 — judged on the length the visitor gets after pauses are cut */
+  var finalDur = clipFinalLen() || clipDur;
+  if(finalDur >= 12 && finalDur <= 45) score += 10;
+  else if(finalDur <= 60) score += 6;
+  else warnings.push({ title:tx("⚠️ The clip is very long (", "⚠️ Clip bohat lamba hai (") + Math.round(finalDur) + "s)",
     detail:tx("Clips of 15–30 seconds are usually watched to the end more often. Fix: set the end at 30s.", "15–30 second ke clips aam taur par zyada complete dekhe jate hain. Fix: end 30s par kar do."),
     fixLabel:tx("✂️ Make it 30s", "✂️ 30s kar do"), fix:function(){ setEnd(Math.min(state.duration, state.start + 30)); }});
   /* payoff: 10 */
@@ -8053,7 +8064,7 @@ function p3RenderBatchQueue(){
     row.className = "batchRow"; row.id = "batchRow-" + i;
     row.innerHTML = (c.thumb ? '<img class="cthumb" alt="" src="' + c.thumb + '">' : "") +
       '<div class="bm"><b>Clip ' + (i+1) + ' · ' + fmt(c.start) + ' → ' + fmt(c.end) +
-      ' (' + Math.round(c.end-c.start) + 's)</b><small>Score ' + c.score + ' · ' +
+      ' (' + (state.removeSilences ? tx("up to ", "zyada se zyada ") : "") + Math.round(c.end-c.start) + 's)</b><small>Score ' + c.score + ' · ' +
       escapeHtml(c.reasons.join(" · ")) + '</small></div>' +
       '<span class="bStatus">Waiting</span>';
     list.appendChild(row);
@@ -9415,13 +9426,18 @@ function p4SampleDemo(){
     p4SampleBusy = false; btn.disabled = false; btn.textContent = oldLabel;
     var type = (mime && mime.indexOf("mp4") >= 0) ? "video/mp4" : "video/webm";
     var ext = type === "video/mp4" ? "mp4" : "webm";
+    var sampleMs = performance.now() - t0;
     var file = new File(chunks, "clipzylo-sample-demo." + ext, {type:type});
     if(!file.size){
       p4Toast(tx("The sample demo came out empty — try again or choose your own video.", "Sample demo khaali ban gaya — dobara try karein ya apni video choose karein."), "err",
         [{label:tx("↻ Try again", "↻ Dobara try karein"), fn:p4SampleDemo}]);
       return;
     }
-    loadFile(file);
+    (ext === "webm" ? p3FixWebmDuration(file, sampleMs) : Promise.resolve(file)).then(function(fixed){
+      var f2 = fixed;
+      try{ f2 = new File([fixed], file.name, {type:type}); }catch(e){}
+      loadFile(f2);
+    });
     p4Toast(tx("✔ Sample demo loaded! Now press Autopilot and watch the tool make the best clip by itself.", "✔ Sample demo load ho gaya! Ab Autopilot dabayein aur dekhein tool khud best clip banata hai."));
     setTimeout(function(){ p4ScrollTo($("autopilotBtn")); }, 500);
   };
@@ -13359,7 +13375,7 @@ function ydRecord(){
   if(!embed) return;
   var plan = { start:yt.start, end:Math.min(yt.end, range[1]) };
   var stream = null, recorder = null, chunks = [], timer = null, over = false;
-  var lastT = -1, lastMove = 0, got = 0, hasAudio = false, mime = "";
+  var lastT = -1, lastMove = 0, got = 0, hasAudio = false, mime = "", recT0 = 0, recMs = 0;
   yd.busy = true; ydRec.on = true;
   ydRefresh();
   ydSetMsg("Your browser is asking what to share — choose “This tab” and keep “Also share tab audio” on.", "");
@@ -13391,16 +13407,20 @@ function ydRecord(){
         .replace(/[\\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || ("youtube-" + yt.id);
       var name = base + " (" + ytFmt(range[0]).replace(/:/g, ".") + "-" +
         ytFmt(range[0] + got).replace(/:/g, ".") + ") recorded." + ext;
-      var file;
-      try{ file = new File([blob], name, {type:type, lastModified:Date.now()}); }
-      catch(e){ file = blob; try{ file.name = name; }catch(e2){} }
       yt.handoff = ydShiftHandoff(range[0], got, plan);
       var note = hasAudio ? "" : " It has no sound — next time keep “Also share tab audio” switched on.";
       ydSetMsg("✔ Recorded " + Math.round(got) + "s and loaded it into the clipper." + note, hasAudio ? "ok" : "err");
       lkMsg("✔ YouTube clip recorded: " + name + " — " + lkFmtBytes(blob.size) +
         ". Now press 🚀 Autopilot, or adjust and export.", "ok");
-      loadFile(file);
+      /* a recorded WebM has no length written in it — add it before the editor opens the file */
+      (ext === "webm" ? p3FixWebmDuration(blob, recMs) : Promise.resolve(blob)).then(function(fixed){
+        var file;
+        try{ file = new File([fixed], name, {type:type, lastModified:Date.now()}); }
+        catch(e){ file = fixed; try{ file.name = name; }catch(e2){} }
+        loadFile(file);
+      });
     };
+    recMs = recT0 ? Date.now() - recT0 : 0;
     try{ recorder.stop(); }catch(e){ recorder.onstop(); }
   }
   ydRec.stopFn = function(){
@@ -13429,6 +13449,7 @@ function ydRecord(){
     catch(e){ recorder = new MediaRecorder(stream); mime = recorder.mimeType || ""; }
     recorder.ondataavailable = function(e){ if(e.data && e.data.size) chunks.push(e.data); };
     recorder.start(500);
+    recT0 = Date.now();
     lastMove = Date.now();
     timer = setInterval(function(){
       var t = range[0], st = 1;
