@@ -671,6 +671,15 @@
   .ydCmd{display:block;margin:6px 0;padding:9px 11px;border-radius:10px;background:#000;
     color:#d8ffb0;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;
     overflow-wrap:anywhere;border:1px solid var(--line)}
+  .ydKeys{display:grid;gap:8px;margin-top:10px}
+  .ydKeyRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);
+    border-radius:12px;padding:9px 12px;background:var(--panel2)}
+  .ydKeyRow b{flex:none}
+  .ydKeyRow .k{flex:none;font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--muted);font-size:13px}
+  .ydKeyRow .st{flex:1 1 180px;min-width:0;font-size:13.5px;color:var(--muted);overflow-wrap:anywhere}
+  .ydKeyRow .st.ok{color:var(--accent)}
+  .ydKeyRow .st.err{color:#ff8a8a}
+  .ydKeyRow .btn{flex:none;padding:7px 12px;min-height:38px}
   .ydStatus{margin-top:10px;font-weight:700}
   .ydStatus.err{color:#ff8a8a}
   .ydStatus.ok{color:var(--accent)}
@@ -1001,25 +1010,27 @@
         </div>
 
         <div class="ydPane" id="ydPaneApi">
-          <label class="f" for="ydApiKey">Your VidKraken API key</label>
+          <label class="f" for="ydApiKey">Add a VidKraken API key</label>
           <input type="password" id="ydApiKey" placeholder="Paste your API key — stays in your browser" autocomplete="off" spellcheck="false">
           <div class="btnRow">
-            <button class="btn" id="ydSaveKeyBtn" type="button">Save key</button>
-            <button class="btn ghost" id="ydTestKeyBtn" type="button">Test key</button>
-            <button class="btn danger" id="ydRemoveKeyBtn" type="button">Remove key</button>
+            <button class="btn" id="ydSaveKeyBtn" type="button">＋ Add key</button>
+            <button class="btn ghost" id="ydTestKeyBtn" type="button">Test all keys</button>
+            <button class="btn danger" id="ydRemoveKeyBtn" type="button">Remove all keys</button>
           </div>
           <p class="ydStatus" id="ydKeyStatus" aria-live="polite"></p>
+          <div class="ydKeys" id="ydKeyList" role="list" aria-label="Saved API keys"></div>
+          <p class="hint" id="ydKeysHint">You can add up to 10 keys (for example from several VidKraken accounts). They work together: each download uses the next key in turn, and if a key is used up or rejected the next one is tried automatically. <b>Test all keys</b> checks them all at the same time.</p>
           <div class="ydGuide">
             <h4>How to get your API key (about 1 minute)</h4>
             <ol>
               <li>Open <a href="https://vidkraken.com/login" target="_blank" rel="noopener">vidkraken.com/login</a> and create an account (or sign in).</li>
               <li>You land on the <b>Dashboard</b>. Find the card named <b>API Key</b> and press <b>Copy Key</b>.</li>
-              <li>Come back here, paste it in the box above and press <b>Save key</b>.</li>
-              <li>Press <b>Test key</b> — it shows your plan and how much allowance is left.</li>
+              <li>Come back here, paste it in the box above and press <b>Add key</b>. Repeat for every extra key you have.</li>
+              <li>Press <b>Test all keys</b> — it shows the plan and how much allowance is left on each key.</li>
               <li>Paste a YouTube link above and press <b>Download &amp; load into clipper</b>.</li>
             </ol>
             <p class="hint">Good to know: VidKraken counts the size of each file against your plan's allowance, with a 20 MB minimum per download. Choosing <b>Only my clip range</b> and a lower quality uses the least. Your current balance is on the VidKraken dashboard; see their <a href="https://vidkraken.com/docs" target="_blank" rel="noopener">docs</a> for plans.</p>
-            <p class="hint">Privacy: your key is stored in this browser only. When you download, it is sent through this site straight to VidKraken and is never saved on our side.</p>
+            <p class="hint">Privacy: your keys are stored in this browser only. When you download, the key in use is sent through this site straight to VidKraken and is never saved on our side.</p>
           </div>
         </div>
 
@@ -12741,11 +12752,40 @@ var YD_ERRORS = {
   HELPER_OFFLINE:"Your yt-dlp helper is not answering. Start it on this computer (see Settings), keep its window open and try again.",
   ORIGIN_NOT_ALLOWED:"Your yt-dlp helper refused this site. Restart it with the exact command shown in Settings."
 };
-var yd = { mode:"range", quality:"720", busy:false, ctrl:null };
+/* a key answering with one of these is skipped and the next saved key is tried */
+var YD_NEXT_KEY = { UNAUTHORIZED:1, LIMIT_REACHED:1, TOO_MANY_PENDING:1 };
+var YD_MAX_KEYS = 10;
+var yd = { mode:"range", quality:"720", busy:false, ctrl:null, jobKey:"", keyInfo:{} };
 function ydGet(k){ try{ return localStorage.getItem(k) || ""; }catch(e){ return ""; } }
 function ydSet(k, v){ try{ if(v) localStorage.setItem(k, v); else localStorage.removeItem(k); }catch(e){} }
 function ydSource(){ return ydGet("clipzylo_yt_source") === "helper" ? "helper" : "api"; }
-function ydKey(){ return ydGet("clipzylo_yt_api_key"); }
+/* Several keys can be saved; a key saved by the older single-key version is carried over. */
+function ydKeys(){
+  var list = [];
+  try{ list = JSON.parse(ydGet("clipzylo_yt_api_keys") || "[]"); }catch(e){ list = []; }
+  if(!Array.isArray(list)) list = [];
+  var old = ydGet("clipzylo_yt_api_key");
+  if(old){
+    if(list.indexOf(old) < 0) list.unshift(old);
+    ydSet("clipzylo_yt_api_key", "");
+    ydSetKeys(list);
+  }
+  return list.filter(function(k){ return typeof k === "string" && k; }).slice(0, YD_MAX_KEYS);
+}
+function ydSetKeys(list){ ydSet("clipzylo_yt_api_keys", list.length ? JSON.stringify(list) : ""); }
+function ydKey(){ return ydKeys()[0] || ""; }
+/* Keys take turns: the order for the next download starts after the key used last. */
+function ydKeyOrder(){
+  var keys = ydKeys();
+  if(keys.length < 2) return keys;
+  var next = (parseInt(ydGet("clipzylo_yt_key_next"), 10) || 0) % keys.length;
+  return keys.slice(next).concat(keys.slice(0, next));
+}
+function ydMarkKeyUsed(key){
+  var keys = ydKeys(), i = keys.indexOf(key);
+  if(i >= 0 && keys.length > 1) ydSet("clipzylo_yt_key_next", String((i + 1) % keys.length));
+}
+function ydMask(key){ return "••••" + key.slice(-4); }
 function ydHelperUrl(){
   return (ydGet("clipzylo_yt_helper_url") || "http://127.0.0.1:8765").replace(/\/+$/, "");
 }
@@ -12760,7 +12800,7 @@ function ydFetch(kind, jobId, opts){
   opts = opts || {};
   var helper = ydSource() === "helper";
   var headers = {};
-  if(!helper) headers.Authorization = "Bearer " + ydKey();
+  if(!helper) headers.Authorization = "Bearer " + (opts.key || yd.jobKey || ydKey());
   var init = { method:opts.body ? "POST" : "GET", headers:headers, cache:"no-store" };
   if(opts.body){ headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opts.body); }
   if(opts.signal) init.signal = opts.signal;
@@ -12817,7 +12857,9 @@ function ydRefresh(){
   if(ydSource() === "helper")
     line.innerHTML = "Using <b>your own yt-dlp helper</b> on this computer.";
   else if(ydKey())
-    line.innerHTML = "Using <b>your saved API key</b>.";
+    line.innerHTML = ydKeys().length > 1 ?
+      "Using <b>your " + ydKeys().length + " saved API keys</b> — they take turns, and if one is used up the next is tried." :
+      "Using <b>your saved API key</b>.";
   else
     line.innerHTML = "<b>One-time setup:</b> add your API key (or your own yt-dlp helper) in Settings — the guide there takes about a minute.";
   var btns = document.querySelectorAll("#ydMode button");
@@ -12964,7 +13006,22 @@ function ydStart(){
   lkProgress(true, "Step 1 of 2 — asking for your video…", null);
   var p = $("linkProgress"); if(p) p.scrollIntoView({behavior:"smooth", block:"center"});
   var jobInfo = null;
-  ydFetch("start", "", {body:body, signal:ctrl.signal}).then(ydJson).then(function(job){
+  var keys = ydSource() === "api" ? ydKeyOrder() : [""];
+  function begin(i){
+    yd.jobKey = keys[i];
+    return ydFetch("start", "", {body:body, signal:ctrl.signal}).then(ydJson).then(function(job){
+      if(keys[i]) ydMarkKeyUsed(keys[i]);
+      return job;
+    }, function(e){
+      if(e && YD_NEXT_KEY[e.ydCode] && i + 1 < keys.length){
+        yd.keyInfo[keys[i]] = { text:"✖ " + e.message, kind:"err" };
+        lkProgress(true, "Step 1 of 2 — that key could not be used, trying your next key…", null);
+        return begin(i + 1);
+      }
+      throw e;
+    });
+  }
+  begin(0).then(function(job){
     if(!job.jobId) throw ydErr("The download service did not start the job. Please try again.", "NO_JOB");
     if(job.title && !yt.title){ yt.title = job.title; }
     return ydPoll(job.jobId, ctrl.signal, Date.now());
@@ -13008,7 +13065,7 @@ function ydStart(){
   });
 }
 function ydFinish(){
-  yd.busy = false; yd.ctrl = null;
+  yd.busy = false; yd.ctrl = null; yd.jobKey = "";
   lkDone();
   ydRefresh();
 }
@@ -13024,12 +13081,24 @@ function ydSettingsRefresh(){
   $("ydPaneApi").className = "ydPane" + (src === "api" ? " show" : "");
   $("ydPaneHelper").className = "ydPane" + (src === "helper" ? " show" : "");
   $("ydHelperUrl").value = ydHelperUrl();
-  var ks = $("ydKeyStatus");
+  var ks = $("ydKeyStatus"), keys = ydKeys();
   if(!ks.textContent){
-    ks.className = "ydStatus" + (ydKey() ? " ok" : "");
-    ks.textContent = ydKey() ? "✔ A key is saved in this browser." : "No key saved yet.";
+    ks.className = "ydStatus" + (keys.length ? " ok" : "");
+    ks.textContent = !keys.length ? "No key saved yet." :
+      "✔ " + keys.length + (keys.length === 1 ? " key is" : " keys are") + " saved in this browser.";
   }
+  ydRenderKeys();
   ydRefresh();
+}
+function ydRenderKeys(){
+  var box = $("ydKeyList"); if(!box) return;
+  box.innerHTML = ydKeys().map(function(k, i){
+    var info = yd.keyInfo[k] || { text:"Not tested yet", kind:"" };
+    return '<div class="ydKeyRow" role="listitem"><b>Key ' + (i + 1) + '</b><span class="k">' +
+      escapeHtml(ydMask(k)) + '</span><span class="st' + (info.kind ? " " + info.kind : "") + '">' +
+      escapeHtml(info.text) + '</span><button class="btn danger" type="button" data-rm="' + i +
+      '" aria-label="Remove key ' + (i + 1) + '">Remove</button></div>';
+  }).join("");
 }
 function ydInit(){
   if(!$("ydSettings")) return;
@@ -13043,40 +13112,74 @@ function ydInit(){
   function status(id, text, kind){
     var s = $(id); s.textContent = text; s.className = "ydStatus" + (kind ? " " + kind : "");
   }
-  function testKey(){
-    if(!ydKey()){ status("ydKeyStatus", "Paste your key and press Save key first.", "err"); return; }
-    status("ydKeyStatus", "⏳ Checking your key…", "");
-    ydFetch("check", "").then(ydJson).then(function(me){
-      var parts = ["plan: " + (me.plan || "?")];
-      if(me.downloads && typeof me.downloads.remaining === "number")
-        parts.push(me.downloads.unlimited ? "unlimited downloads" : me.downloads.remaining + " downloads left");
-      if(me.bandwidthMb && typeof me.bandwidthMb.remaining === "number")
-        parts.push(me.bandwidthMb.unlimited ? "unlimited data" : ydFmtMb(me.bandwidthMb.remaining) + " left");
-      status("ydKeyStatus", "✔ Key works — " + parts.join(" · "), "ok");
-    }).catch(function(e){
-      status("ydKeyStatus", "✖ " + ((e && e.message) || "The key could not be checked."), "err");
+  function describe(me){
+    var parts = ["plan: " + (me.plan || "?")];
+    if(me.downloads && typeof me.downloads.remaining === "number")
+      parts.push(me.downloads.unlimited ? "unlimited downloads" : me.downloads.remaining + " downloads left");
+    if(me.bandwidthMb && typeof me.bandwidthMb.remaining === "number")
+      parts.push(me.bandwidthMb.unlimited ? "unlimited data" : ydFmtMb(me.bandwidthMb.remaining) + " left");
+    return "✔ Works — " + parts.join(" · ");
+  }
+  /* all saved keys are checked at the same time */
+  function testKeys(){
+    var keys = ydKeys();
+    if(!keys.length){ status("ydKeyStatus", "Paste a key and press Add key first.", "err"); return; }
+    status("ydKeyStatus", "⏳ Checking " + (keys.length === 1 ? "your key" : "all " + keys.length + " keys") + "…", "");
+    keys.forEach(function(k){ yd.keyInfo[k] = { text:"⏳ Checking…", kind:"" }; });
+    ydRenderKeys();
+    Promise.all(keys.map(function(k){
+      return ydFetch("check", "", {key:k}).then(ydJson).then(function(me){
+        yd.keyInfo[k] = { text:describe(me), kind:"ok" }; return true;
+      }, function(e){
+        yd.keyInfo[k] = { text:"✖ " + ((e && e.message) || "This key could not be checked."), kind:"err" };
+        return false;
+      }).then(function(ok){ ydRenderKeys(); return ok; });
+    })).then(function(results){
+      var good = results.filter(Boolean).length;
+      if(ydKeys().length === 1 && keys.length === 1)
+        status("ydKeyStatus", yd.keyInfo[keys[0]].text.replace("✔ Works", "✔ Key works"), good ? "ok" : "err");
+      else
+        status("ydKeyStatus", (good ? "✔ " : "✖ ") + good + " of " + keys.length + " keys work.", good ? "ok" : "err");
     });
   }
   $("ydSaveKeyBtn").addEventListener("click", function(){
-    var v = $("ydApiKey").value.trim();
+    var v = $("ydApiKey").value.trim(), keys = ydKeys();
     if(!v){ status("ydKeyStatus", "Paste your key in the box first.", "err"); return; }
     if(!/^[\x21-\x7e]{8,200}$/.test(v)){
       status("ydKeyStatus", "That does not look like an API key. Copy it again from the VidKraken dashboard.", "err");
       return;
     }
-    ydSet("clipzylo_yt_api_key", v);
+    if(keys.indexOf(v) >= 0){ status("ydKeyStatus", "That key is already saved.", "err"); return; }
+    if(keys.length >= YD_MAX_KEYS){
+      status("ydKeyStatus", "You can save up to " + YD_MAX_KEYS + " keys. Remove one first.", "err");
+      return;
+    }
+    keys.push(v);
+    ydSetKeys(keys);
     ydSet("clipzylo_yt_source", "");
     $("ydApiKey").value = "";
     $("ydKeyStatus").textContent = "";
     ydSettingsRefresh();
-    testKey();
+    testKeys();
   });
-  $("ydTestKeyBtn").addEventListener("click", testKey);
+  $("ydTestKeyBtn").addEventListener("click", testKeys);
   $("ydRemoveKeyBtn").addEventListener("click", function(){
-    ydSet("clipzylo_yt_api_key", "");
+    ydSetKeys([]); ydSet("clipzylo_yt_key_next", "");
+    yd.keyInfo = {};
     $("ydApiKey").value = "";
-    status("ydKeyStatus", "Key removed from this browser.", "");
-    ydRefresh();
+    status("ydKeyStatus", "All keys removed from this browser.", "");
+    ydRenderKeys(); ydRefresh();
+  });
+  $("ydKeyList").addEventListener("click", function(e){
+    var b = e.target && e.target.closest ? e.target.closest("button[data-rm]") : null;
+    if(!b) return;
+    var keys = ydKeys(), i = parseInt(b.getAttribute("data-rm"), 10);
+    if(!(i >= 0 && i < keys.length)) return;
+    delete yd.keyInfo[keys[i]];
+    keys.splice(i, 1);
+    ydSetKeys(keys); ydSet("clipzylo_yt_key_next", "");
+    status("ydKeyStatus", keys.length ? "Key removed. " + keys.length + " left." : "Key removed from this browser.", "");
+    ydRenderKeys(); ydRefresh();
   });
   function testHelper(){
     status("ydHelperStatus", "⏳ Looking for your helper…", "");
@@ -13118,7 +13221,7 @@ function ydInit(){
 var ydPrevSyncUI = ytSyncUI;
 ytSyncUI = function(){ ydPrevSyncUI(); ydRefresh(); };
 ydInit();
-window.ClipZyloYtDownload = { start:ydStart, openSettings:ydOpenSettings,
+window.ClipZyloYtDownload = { start:ydStart, keyOrder:ydKeyOrder, openSettings:ydOpenSettings,
   shiftHandoff:ydShiftHandoff, getState:function(){ return yd; } };
 
 })();
