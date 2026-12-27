@@ -10,33 +10,81 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiYtDownloadRouteImport } from './routes/api/yt/download'
+import { Route as ApiYtFileRouteImport } from './routes/api/yt/file'
+import { Route as ApiYtMeRouteImport } from './routes/api/yt/me'
+import { Route as ApiYtStatusRouteImport } from './routes/api/yt/status'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiYtDownloadRoute = ApiYtDownloadRouteImport.update({
+  id: '/api/yt/download',
+  path: '/api/yt/download',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiYtFileRoute = ApiYtFileRouteImport.update({
+  id: '/api/yt/file',
+  path: '/api/yt/file',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiYtMeRoute = ApiYtMeRouteImport.update({
+  id: '/api/yt/me',
+  path: '/api/yt/me',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiYtStatusRoute = ApiYtStatusRouteImport.update({
+  id: '/api/yt/status',
+  path: '/api/yt/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/yt/download': typeof ApiYtDownloadRoute
+  '/api/yt/file': typeof ApiYtFileRoute
+  '/api/yt/me': typeof ApiYtMeRoute
+  '/api/yt/status': typeof ApiYtStatusRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/yt/download': typeof ApiYtDownloadRoute
+  '/api/yt/file': typeof ApiYtFileRoute
+  '/api/yt/me': typeof ApiYtMeRoute
+  '/api/yt/status': typeof ApiYtStatusRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/yt/download': typeof ApiYtDownloadRoute
+  '/api/yt/file': typeof ApiYtFileRoute
+  '/api/yt/me': typeof ApiYtMeRoute
+  '/api/yt/status': typeof ApiYtStatusRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    '/' | '/api/yt/download' | '/api/yt/file' | '/api/yt/me' | '/api/yt/status'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    '/' | '/api/yt/download' | '/api/yt/file' | '/api/yt/me' | '/api/yt/status'
+  id:
+    | '__root__'
+    | '/'
+    | '/api/yt/download'
+    | '/api/yt/file'
+    | '/api/yt/me'
+    | '/api/yt/status'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiYtDownloadRoute: typeof ApiYtDownloadRoute
+  ApiYtFileRoute: typeof ApiYtFileRoute
+  ApiYtMeRoute: typeof ApiYtMeRoute
+  ApiYtStatusRoute: typeof ApiYtStatusRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +96,43 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/yt/download': {
+      id: '/api/yt/download'
+      path: '/api/yt/download'
+      fullPath: '/api/yt/download'
+      preLoaderRoute: typeof ApiYtDownloadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/yt/file': {
+      id: '/api/yt/file'
+      path: '/api/yt/file'
+      fullPath: '/api/yt/file'
+      preLoaderRoute: typeof ApiYtFileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/yt/me': {
+      id: '/api/yt/me'
+      path: '/api/yt/me'
+      fullPath: '/api/yt/me'
+      preLoaderRoute: typeof ApiYtMeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/yt/status': {
+      id: '/api/yt/status'
+      path: '/api/yt/status'
+      fullPath: '/api/yt/status'
+      preLoaderRoute: typeof ApiYtStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiYtDownloadRoute: ApiYtDownloadRoute,
+  ApiYtFileRoute: ApiYtFileRoute,
+  ApiYtMeRoute: ApiYtMeRoute,
+  ApiYtStatusRoute: ApiYtStatusRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

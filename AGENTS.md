@@ -28,3 +28,10 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- The clipper UI is the single self-contained page `public/clipper/index.html` (vanilla JS in one IIFE); `/` only redirects to it. Change the tool there, not in React. Why: it was imported as a 12k-line single-file app and stays that way.
+- YouTube downloads never use a site-owned key: the visitor's own VidKraken key arrives per request in the `Authorization` header of `/api/yt/*` and is never stored server-side. Why: each visitor brings their own key.
+- `/api/yt/file` fetches only the file address VidKraken reports for the caller's job, never a caller-supplied URL. Why: prevents the route being used as an open proxy.
+- yt-dlp cannot run on the app's server (Workers runtime); it runs only in the visitor's local helper `public/clipper/clipzylo-ytdlp-helper.py`, which mirrors the start/status/file shape of `/api/yt/*`.

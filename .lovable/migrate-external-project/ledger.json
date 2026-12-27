@@ -1,0 +1,11 @@
+[
+  {"capability":"code","source":"single-file static app (index.html, 12.6k lines)","outcome":"served unchanged in structure from public/clipper, opened from /","status":"migrated","next_action":"none"},
+  {"capability":"schema","source":"none (no database)","outcome":"not applicable","status":"verified","next_action":"none"},
+  {"capability":"records","source":"none (browser localStorage only)","outcome":"not applicable","status":"verified","next_action":"none"},
+  {"capability":"auth identities","source":"none (no sign-up)","outcome":"not applicable","status":"verified","next_action":"none"},
+  {"capability":"external providers","source":"Google Gemini with visitor's own key, YouTube embed/oEmbed, Whisper/Kokoro model downloads","outcome":"preserved as-is in the page","status":"migrated","next_action":"none"},
+  {"capability":"external providers (new)","source":"VidKraken download API with visitor's own key; optional local yt-dlp helper","outcome":"added via /api/yt/* proxy routes and in-page settings","status":"pending","next_action":"live download with a real key"},
+  {"capability":"public endpoints","source":"none","outcome":"new /api/yt/* proxy; caller must send own VidKraken key","status":"migrated","next_action":"none"},
+  {"capability":"PWA offline worker","source":"sw.js registered only on github.io host","outcome":"file kept, still registers only on the github.io site","status":"accepted","next_action":"none"},
+  {"capability":"cutover","source":"github.io share links inside the page","outcome":"left pointing at the existing public site","status":"pending","next_action":"user decides whether share links should point to the new address"}
+]

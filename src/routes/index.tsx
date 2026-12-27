@@ -1,23 +1,38 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
+const CLIPPER = "/clipper/index.html";
+
+// The clipper is one self-contained page in public/clipper; the home address opens it.
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "ClipZylo — Free AI Video Clipper with YouTube link support" },
+      {
+        name: "description",
+        content:
+          "Paste a YouTube link or drop a video, and turn it into a captioned vertical clip for Shorts, Reels and TikTok.",
+      },
+      { property: "og:title", content: "ClipZylo — Free AI Video Clipper" },
+      {
+        property: "og:description",
+        content: "Paste a YouTube link or drop a video and get a ready-to-post vertical clip.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  beforeLoad: () => {
+    throw redirect({ href: CLIPPER, reloadDocument: true });
+  },
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
 function Index() {
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
+    <main className="flex min-h-screen items-center justify-center bg-background p-6">
+      <a href={CLIPPER} className="text-lg font-semibold text-primary underline">
+        Open ClipZylo
+      </a>
+    </main>
   );
 }
