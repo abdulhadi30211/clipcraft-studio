@@ -3407,6 +3407,7 @@ fileInput.addEventListener("change", function(){
 
 function loadFile(f){
   state.file = f;
+  thumbFrame = null;
   decodedAudio = null; state.energy = null; state.scene = null;
   if(typeof lfOnNewFile === "function") lfOnNewFile();
   state.candidates = []; state.segments = null; state.loudness = null;
@@ -3944,7 +3945,7 @@ function captureCandidateThumbs(){
       try{
         var tc = document.createElement("canvas"); tc.width = 108; tc.height = 176;
         var tx = tc.getContext("2d"), vw = v.videoWidth, vh = v.videoHeight;
-        if(vw && vh){
+        if(vw && vh && v.readyState >= 2 && !v.seeking){
           var cw = Math.min(vw, vh*108/176);
           tx.drawImage(v, (vw-cw)/2, 0, cw, vh, 0, 0, 108, 176);
           c.thumb = tc.toDataURL("image/jpeg", 0.72);
@@ -4452,17 +4453,32 @@ $("musicVol").addEventListener("input", function(){
 $("duckChk").addEventListener("change", function(){ applyAudioLevels(); scheduleAutosave(); });
 
 /* ================= V2: thumbnail maker ================= */
+var thumbFrame = null;
 function drawThumbnail(){
   var c = $("thumbCanvas");
   c.width = state.thumbSize[0]; c.height = state.thumbSize[1];
   var x = c.getContext("2d"), W = c.width, H = c.height;
   x.fillStyle = "#0a0d13"; x.fillRect(0,0,W,H);
+  var src = null;
   if(video.readyState >= 2 && video.videoWidth){
-    var vw = video.videoWidth, vh = video.videoHeight, target = W/H;
+    /* remember this picture: while the video is seeking the thumbnail keeps
+       showing it instead of going empty */
+    try{
+      if(!thumbFrame) thumbFrame = document.createElement("canvas");
+      thumbFrame.width = video.videoWidth; thumbFrame.height = video.videoHeight;
+      thumbFrame.getContext("2d").drawImage(video, 0, 0);
+    }catch(e){}
+    src = video;
+  } else if(thumbFrame && thumbFrame.width && video.videoWidth){
+    src = thumbFrame;
+  }
+  if(src){
+    var vw = src === video ? video.videoWidth : src.width,
+        vh = src === video ? video.videoHeight : src.height, target = W/H;
     var cw, ch;
     if(vw/vh > target){ ch = vh; cw = vh*target; } else { cw = vw; ch = vw/target; }
     x.save(); p2ApplyFilter(x);
-    x.drawImage(video, (vw-cw)/2, (vh-ch)/2, cw, ch, 0, 0, W, H);
+    x.drawImage(src, (vw-cw)/2, (vh-ch)/2, cw, ch, 0, 0, W, H);
     x.restore(); p2DrawFilterOverlay(W, H, x);
   }
   var grad = x.createLinearGradient(0,H*0.45,0,H);
@@ -4566,8 +4582,10 @@ $("thumbBestBtn").addEventListener("click", function(){
     function grab(){
       if(done) return; done = true;
       video.removeEventListener("seeked", grab);
-      drawThumbnail(); btn.disabled = false;
-      $("thumbMsg").textContent = "Best-energy frame ("+fmt(bestAt)+") lag gaya — text check karke PNG download karein.";
+      p3WaitFrame().then(function(){
+        drawThumbnail(); btn.disabled = false;
+        $("thumbMsg").textContent = "Best-energy frame ("+fmt(bestAt)+") lag gaya — text check karke PNG download karein.";
+      });
     }
     video.addEventListener("seeked", grab);
     video.currentTime = clamp(bestAt+0.3, 0, state.duration);
@@ -7135,6 +7153,9 @@ function p3Prepare(opts){
   p3Mode.kind = opts.kind; p3Mode.dur = opts.duration;
   p3Mode.offset = 0; p3Mode.playing = false;
   if($("sceneBackBtn")) $("sceneBackBtn").style.display = "";
+  drawOnce = true;
+  try{ draw(); }catch(e){}
+  drawOnce = false;
   return p3Delay(60);
 }
 function p3Play(opts){
@@ -7729,6 +7750,7 @@ async function p3Autopilot(){
         try{ video.currentTime = clamp(bestAt + 0.3, 0, state.duration); }catch(e){ grab(); }
         setTimeout(grab, 1500);
       });
+      await p3WaitFrame();
       drawThumbnail();
       apSetStep("thumb", "done", "Best-energy frame (" + fmt(bestAt) +
         ") thumbnail mein lag gaya — step 8 se PNG download karein.");
