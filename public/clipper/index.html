@@ -78,6 +78,10 @@
   .drop .big{font-size:20px;font-weight:800;margin:6px 0 4px}
   .drop .sub{color:var(--muted);line-height:1.5}
   .drop .icon{font-size:40px;line-height:1}
+  .drop.hasFile{padding:14px 16px}
+  .drop.hasFile .icon,.drop.hasFile .sub{display:none}
+  .drop.hasFile .big{font-size:16px;margin:0}
+  .drop.hasFile p{margin:8px 0 0 !important}
   .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;
     padding:12px 20px;font-weight:800;background:var(--accent);color:var(--accent-ink);text-decoration:none}
   .btn:active{transform:translateY(1px)}
@@ -475,6 +479,7 @@
   .batchRow{display:flex;gap:10px;align-items:center;border:1px solid var(--line);background:var(--panel2);
     border-radius:12px;padding:11px 13px;margin-top:9px;line-height:1.45;flex-wrap:wrap}
   .batchRow .bm{flex:1;min-width:160px}
+  .batchRow img.cthumb{flex:none;width:40px;height:64px;object-fit:cover;border-radius:8px;background:#000}
   .batchRow small{display:block;color:var(--muted)}
   .batchRow .bStatus{font-weight:900;font-size:13px;border-radius:999px;padding:4px 11px;background:#232b3d;color:var(--muted);white-space:nowrap}
   .batchRow .bStatus.run{background:var(--violet);color:#fff}
@@ -656,6 +661,8 @@
   .ydBox .ydSrc b{color:var(--text)}
   .ydBox select{width:100%}
   .ydBox .btnRow .btn{flex:1 1 200px}
+  .ydBox .ydFree{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+  .ydBox .ydFree .btn{width:100%}
   .ydMsg.err{color:#ff8a8a}
   .ydMsg.ok{color:var(--accent)}
   .ydSettings{margin-top:14px}
@@ -1003,7 +1010,7 @@
       <summary>⚙️ Settings — YouTube download
         <small>Add your own API key, or use your own free yt-dlp helper. Includes a step-by-step guide.</small></summary>
       <div class="ytSecBody">
-        <p class="hint">To download a YouTube video into the clipper, choose <b>one</b> of these two ways. Whatever you enter here is saved <b>only in this browser</b>.</p>
+        <p class="hint">To download a YouTube video into the clipper, choose <b>one</b> of these two ways. Whatever you enter here is saved <b>only in this browser</b>. A third way needs no setup at all: on a computer in Chrome or Edge, paste the link and press <b>🎥 Record my clip from the player (free)</b>.</p>
         <div class="seg" id="ydSourceSeg" role="group" aria-label="Download method">
           <button type="button" data-src="api" id="ydSrcApiBtn">🔑 API key (works everywhere)</button>
           <button type="button" data-src="helper" id="ydSrcHelperBtn">💻 My own yt-dlp (free, desktop)</button>
@@ -1143,6 +1150,8 @@
     <div class="btnRow" id="apSummaryBtns" style="display:none">
       <button class="btn ghost" id="apCopyPackBtn" type="button">📋 Copy posting pack</button>
       <button class="btn ghost" id="apExportBtn" type="button">⬇ Ab export karein</button>
+      <button class="btn ghost" id="apAllClipsBtn" type="button">🔥 See all found clips</button>
+      <button class="btn ghost" id="apBatchBtn" type="button">🏭 Export all clips (ZIP)</button>
     </div>
     <label class="f">🎯 Hook analyzer — pehle 2 second ki jaanch</label>
     <p class="hint" style="margin-top:0">Current clip ke opening seconds score karta hai aur kamzoriyan
@@ -3236,15 +3245,19 @@ function drawSafeZones(){
   ctx.restore();
 }
 
+var drawOnce = false;
 function draw(){
-  requestAnimationFrame(draw);
+  if(!drawOnce) requestAnimationFrame(draw);
   if(!state.exporting && typeof lfPreviewSkip !== "undefined" && lfPreviewSkip > 0){
     lfDrawCount = (lfDrawCount || 0) + 1;
     if(lfDrawCount % (lfPreviewSkip + 1) !== 0) return; /* weak device: preview ~30fps */
   }
   var w = canvas.width, h = canvas.height;
   if(typeof p3Mode !== "undefined" && p3Mode && p3Mode.kind){ p3DrawScene(); return; }
-  if(video.readyState < 2 || !video.videoWidth){ drawPlaceholder(); return; }
+  if(!video.videoWidth){ drawPlaceholder(); return; }
+  /* a loaded video that is still seeking keeps its last picture — the "9:16"
+     card is only for "no video yet", it must never land inside an exported clip */
+  if(video.readyState < 2) return;
   playbackTick();
   var vw = video.videoWidth, vh = video.videoHeight, target = w/h;
   var cropW, cropH;
@@ -3336,6 +3349,13 @@ function syncRangeUI(){
   if(state.removeSilences) scheduleSilence();
   if(typeof lfDrawWave === "function") lfDrawWave();
   if(typeof updateOnboarding === "function") updateOnboarding();
+  /* keep the export estimate in step with the chosen clip */
+  if(typeof lfExportEstimate === "function" && typeof p3ClipDur === "function" && $("exportEstimate")){
+    try{
+      $("exportEstimate").textContent =
+        lfExportEstimate(Math.max(1, p3ClipDur({ segments:activeSegments() }))).text;
+    }catch(e){}
+  }
   scheduleAutosave();
 }
 function setStart(v){
@@ -3408,6 +3428,7 @@ function loadFile(f){
   $("fileInfo").innerHTML = '<div class="name">🎞 ' + escapeHtml(f.name) + '</div>' +
     '<div class="meta" id="fileMeta">Loading…</div>' + warn;
   $("fileInfo").classList.add("show");
+  $("drop").classList.add("hasFile");
   $("loudMsg").textContent = "Optional helper: ye video ki sab se zyada awaaz wala hisa dhoondh kar clip wahan se shuru kar deta hai. Ye sirf loudness par based hai — final faisla aap ka hai.";
 }
 function escapeHtml(s){
@@ -3862,7 +3883,7 @@ function findBestClips(onProgress){
       if(picked.length >= 5) return;
       var overlap = picked.some(function(p){
         var ov = Math.max(0, Math.min(p.end,w.end)-Math.max(p.start,w.start));
-        return ov > 0.5*Math.min(p.end-p.start, w.end-w.start);
+        return ov > 0.2*Math.min(p.end-p.start, w.end-w.start);
       });
       if(!overlap) picked.push(w);
     });
@@ -7075,6 +7096,29 @@ function p3UpdateFormatMsg(){
 function p3ClipDur(opts){
   return opts.segments.reduce(function(a,s){ return a + (s[1]-s[0]); }, 0);
 }
+/* Recording must not start before the video really shows the clip's first
+   picture and the preview has painted it; otherwise every clip opens with a
+   blank or "9:16" placeholder frame. */
+function p3WaitFrame(){
+  return new Promise(function(resolve){
+    var t0 = Date.now(), done = false;
+    function ok(){ if(done) return; done = true; resolve(); }
+    (function poll(){
+      if((video.readyState >= 2 && !video.seeking) || Date.now() - t0 > 4000){
+        /* paint this exact picture now instead of hoping the next screen
+           refresh comes in time (the first export of a session is the slowest) */
+        var wasExp = state.exporting;
+        drawOnce = true; state.exporting = true;
+        try{ draw(); }catch(e){}
+        drawOnce = false; state.exporting = wasExp;
+        requestAnimationFrame(ok);
+        setTimeout(ok, 400);
+        return;
+      }
+      setTimeout(poll, 30);
+    })();
+  });
+}
 function p3Prepare(opts){
   if(opts.kind === "clip"){
     video.pause(); p2VoiceStop();
@@ -7082,7 +7126,7 @@ function p3Prepare(opts){
     return new Promise(function(resolve){
       var done = false;
       function fin(){ if(done) return; done = true;
-        video.removeEventListener("seeked", fin); resolve(); }
+        video.removeEventListener("seeked", fin); p3WaitFrame().then(resolve); }
       video.addEventListener("seeked", fin);
       try{ video.currentTime = opts.segments[0][0]; }catch(e){ fin(); }
       setTimeout(fin, 1200);
@@ -7200,6 +7244,11 @@ function p3ExportStandard(opts){
     var totalDur = opts.kind === "clip" ? p3ClipDur(opts) : opts.duration;
     var startedAt = Date.now();
     p3Prepare(opts).then(function(){
+      /* hand the recorder one real picture before it starts, so a clip never
+         opens on the empty canvas */
+      try{ var vt = stream.getVideoTracks()[0]; if(vt && vt.requestFrame) vt.requestFrame(); }catch(e){}
+      return p3Delay(150);
+    }).then(function(){
       try{ recorder.start(250); }catch(e){}
       p3Play(opts);
       var lastWatch = Date.now();
@@ -7898,7 +7947,8 @@ function p3RenderBatchQueue(){
   cands.forEach(function(c, i){
     var row = document.createElement("div");
     row.className = "batchRow"; row.id = "batchRow-" + i;
-    row.innerHTML = '<div class="bm"><b>Clip ' + (i+1) + ' · ' + fmt(c.start) + ' → ' + fmt(c.end) +
+    row.innerHTML = (c.thumb ? '<img class="cthumb" alt="" src="' + c.thumb + '">' : "") +
+      '<div class="bm"><b>Clip ' + (i+1) + ' · ' + fmt(c.start) + ' → ' + fmt(c.end) +
       ' (' + Math.round(c.end-c.start) + 's)</b><small>Score ' + c.score + ' · ' +
       escapeHtml(c.reasons.join(" · ")) + '</small></div>' +
       '<span class="bStatus">Waiting</span>';
@@ -7909,7 +7959,21 @@ function p3RenderBatchQueue(){
       " candidate clips tayyar hain — batch button dabayein, sab ek ke baad ek export hokar ZIP mein milenge.";
   }
 }
-function p3OnCandidates(){ p3RenderBatchQueue(); }
+function p3BatchThumbs(){
+  p3BatchCandidates().forEach(function(c, i){
+    var row = $("batchRow-" + i);
+    if(!row || !c.thumb || row.querySelector("img.cthumb")) return;
+    var im = document.createElement("img");
+    im.className = "cthumb"; im.alt = ""; im.src = c.thumb;
+    row.insertBefore(im, row.firstChild);
+  });
+}
+function p3OnCandidates(){
+  /* while a batch runs (or its results are listed) only add pictures — a
+     re-render would wipe the progress and the download buttons */
+  if(batchRunning || batchResults.length){ p3BatchThumbs(); return; }
+  p3RenderBatchQueue();
+}
 function p3BatchRowStatus(i, status, label, url, filename){
   var row = $("batchRow-" + i); if(!row) return;
   var st = row.querySelector(".bStatus");
@@ -8725,6 +8789,18 @@ function p3Init(){
     $("exportBtn").scrollIntoView({ behavior:"smooth", block:"center" });
     if(!$("exportBtn").disabled) $("exportBtn").click();
   });
+  function apOpenCardOf(id){
+    var el = $(id), card = el && el.closest ? el.closest("section.card") : null;
+    if(!card) return;
+    var d = card.closest("details");
+    while(d){ d.open = true; d = d.parentElement ? d.parentElement.closest("details") : null; }
+    p4Expand(card);
+    card.scrollIntoView({ behavior:"smooth", block:"start" });
+    card.classList.add("flash");
+    setTimeout(function(){ card.classList.remove("flash"); }, 1600);
+  }
+  $("apAllClipsBtn").addEventListener("click", function(){ apOpenCardOf("candList"); });
+  $("apBatchBtn").addEventListener("click", function(){ apOpenCardOf("batchBtn"); });
   $("hookAnalyzeBtn").addEventListener("click", p3AnalyzeHook);
 
   /* export settings */
@@ -12782,6 +12858,8 @@ var YD_ERRORS = {
 var YD_NEXT_KEY = { UNAUTHORIZED:1, LIMIT_REACHED:1, TOO_MANY_PENDING:1 };
 var YD_MAX_KEYS = 10;
 var yd = { mode:"range", quality:"720", busy:false, ctrl:null, jobKey:"", keyInfo:{} };
+var ydRec = { on:false, stopFn:null };
+var YD_REC_MAX = 600;
 function ydGet(k){ try{ return localStorage.getItem(k) || ""; }catch(e){ return ""; } }
 function ydSet(k, v){ try{ if(v) localStorage.setItem(k, v); else localStorage.removeItem(k); }catch(e){} }
 function ydSource(){ return ydGet("clipzylo_yt_source") === "helper" ? "helper" : "api"; }
@@ -12875,7 +12953,10 @@ function ydPanelHtml(){
     '<div class="btnRow">' +
       '<button class="btn" id="ydStartBtn" type="button">⬇ Download &amp; load into clipper</button>' +
       '<button class="btn ghost" id="ydOpenSettingsBtn" type="button">⚙️ Settings</button></div>' +
-    '<p class="hint ydMsg" id="ydMsg" aria-live="polite"></p></div>';
+    '<p class="hint ydMsg" id="ydMsg" aria-live="polite"></p>' +
+    '<div class="ydFree"><p class="ydSrc"><b>No key and nothing to install?</b> Record your clip range straight from the player above — free.</p>' +
+      '<button class="btn ghost" id="ydRecBtn" type="button">🎥 Record my clip from the player (free)</button>' +
+      '<p class="hint" id="ydRecHint"></p></div></div>';
 }
 function ydRefresh(){
   var line = $("ydSrcLine");
@@ -12887,7 +12968,7 @@ function ydRefresh(){
       "Using <b>your " + ydKeys().length + " saved API keys</b> — they take turns, and if one is used up the next is tried." :
       "Using <b>your saved API key</b>.";
   else
-    line.innerHTML = "<b>One-time setup:</b> add your API key (or your own yt-dlp helper) in Settings — the guide there takes about a minute.";
+    line.innerHTML = "<b>One-time setup:</b> add your API key (or your own yt-dlp helper) in Settings — the guide there takes about a minute. Or use the free Record button below.";
   var btns = document.querySelectorAll("#ydMode button");
   for(var i = 0; i < btns.length; i++)
     btns[i].className = btns[i].getAttribute("data-mode") === yd.mode ? "on" : "";
@@ -12899,6 +12980,17 @@ function ydRefresh(){
       " so you can pick any moment and use best-clip finding. Long videos take longer and need more memory.";
   var q = $("ydQuality"); if(q) q.value = yd.quality;
   var b = $("ydStartBtn"); if(b) b.disabled = yd.busy;
+  var rb = $("ydRecBtn");
+  if(rb){
+    rb.disabled = yd.busy && !ydRec.on;
+    rb.textContent = ydRec.on ? "⏹ Stop recording" : "🎥 Record my clip from the player (free)";
+    rb.className = ydRec.on ? "btn danger" : "btn ghost";
+  }
+  var rh = $("ydRecHint");
+  if(rh) rh.textContent = ydRecSupported() ?
+    "Records " + ytFmt(r[0]) + " → " + ytFmt(r[1]) + " (" + (r[1] - r[0]) + "s) and takes as long as the clip itself. " +
+      "When your browser asks, choose “This tab” and keep “Also share tab audio” on. Picture quality is what the player shows." :
+    "This free way needs Chrome or Edge on a computer. On this device use an API key, or drop the video file.";
 }
 function ydBindPanel(){
   var mode = $("ydMode");
@@ -12911,6 +13003,7 @@ function ydBindPanel(){
   });
   $("ydQuality").addEventListener("change", function(){ yd.quality = this.value; });
   $("ydStartBtn").addEventListener("click", ydStart);
+  $("ydRecBtn").addEventListener("click", ydRecord);
   $("ydOpenSettingsBtn").addEventListener("click", function(){ ydOpenSettings(); });
   ydRefresh();
 }
@@ -13090,6 +13183,156 @@ function ydStart(){
     p4Toast("✖ " + msg, "err", (e && (e.ydCode === "UNAUTHORIZED" || e.ydCode === "HELPER_OFFLINE" ||
       e.ydCode === "ORIGIN_NOT_ALLOWED" || e.ydCode === "LIMIT_REACHED")) ?
       [{label:"⚙️ Open Settings", fn:function(){ ydOpenSettings(); }}] : []);
+  });
+}
+/* ---- free way: record the clip range from the YouTube player in this tab ----
+   The browser's own screen sharing captures this tab, cropped to the player,
+   while the player plays the planned range. No key, no helper, no server. */
+function ydRecSupported(){
+  return !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia &&
+    typeof MediaRecorder !== "undefined" && window.CropTarget && window.CropTarget.fromElement);
+}
+function ydRecPlayer(startAt){
+  /* resolves once the player is really playing at the range start */
+  return new Promise(function(resolve, reject){
+    if(!(yt.playerReady && yt.player)) ytEnsurePlayer("cue");
+    var t0 = Date.now(), asked = false;
+    (function poll(){
+      if(!ydRec.on){ reject(ydErr("stopped", "STOPPED")); return; }
+      var waited = Date.now() - t0;
+      if(!(yt.playerReady && yt.player && yt.player.getCurrentTime)){
+        if(waited > 15000){ reject(ydErr("The YouTube player did not load. Press ▶ on the preview once, then try again.", "NO_PLAYER")); return; }
+        setTimeout(poll, 150); return;
+      }
+      try{
+        if(!asked){
+          asked = true; ytStopLoop();
+          if(yt.player.unMute) yt.player.unMute();
+          /* start a little early so the player's title and buttons have faded */
+          yt.player.seekTo(Math.max(0, startAt - 3), true);
+          yt.player.playVideo();
+        }
+        var t = yt.player.getCurrentTime(), st = yt.player.getPlayerState ? yt.player.getPlayerState() : 1;
+        if(st === 1 && t >= startAt - 0.05 && t < startAt + 5){ resolve(); return; }
+        if(st === 1 && t >= startAt + 5){ yt.player.seekTo(startAt, true); }
+      }catch(e){}
+      if(waited > 40000){ reject(ydErr("The video did not start playing. Press ▶ on the preview once, then try again.", "NO_PLAY")); return; }
+      setTimeout(poll, 60);
+    })();
+  });
+}
+function ydRecord(){
+  if(ydRec.on){ if(ydRec.stopFn) ydRec.stopFn(); return; }
+  if(yd.busy || lkBusy) return;
+  if(!yt.id){ ydSetMsg("Paste a YouTube video link first.", "err"); return; }
+  if(!ydRecSupported()){
+    ydSetMsg("Recording from the player needs Chrome or Edge on a computer. On this device use an API key, or drop the video file.", "err");
+    return;
+  }
+  var range = ydRangeInts(), len = range[1] - range[0];
+  if(len > YD_REC_MAX){
+    ydSetMsg("Recording is for clips up to 10 minutes. Make the range shorter under “Plan adjust” below.", "err");
+    return;
+  }
+  var embed = $("ytEmbed");
+  if(!embed) return;
+  var plan = { start:yt.start, end:Math.min(yt.end, range[1]) };
+  var stream = null, recorder = null, chunks = [], timer = null, over = false;
+  var lastT = -1, lastMove = 0, got = 0, hasAudio = false, mime = "";
+  yd.busy = true; ydRec.on = true;
+  ydRefresh();
+  ydSetMsg("Your browser is asking what to share — choose “This tab” and keep “Also share tab audio” on.", "");
+  function release(){
+    if(timer){ clearInterval(timer); timer = null; }
+    if(stream) stream.getTracks().forEach(function(t){ try{ t.stop(); }catch(e){} });
+    try{ if(yt.playerReady && yt.player && yt.player.pauseVideo) yt.player.pauseVideo(); }catch(e){}
+    ydRec.on = false; ydRec.stopFn = null; yd.busy = false;
+    ydRefresh();
+  }
+  function fail(msg){
+    if(over) return; over = true;
+    try{ if(recorder && recorder.state !== "inactive"){ recorder.onstop = null; recorder.stop(); } }catch(e){}
+    release();
+    ydSetMsg(msg, msg.charAt(0) === "⏹" ? "" : "err");
+  }
+  function finish(){
+    if(over) return; over = true;
+    if(timer){ clearInterval(timer); timer = null; }
+    try{ if(yt.playerReady && yt.player && yt.player.pauseVideo) yt.player.pauseVideo(); }catch(e){}
+    if(!recorder || recorder.state === "inactive"){ release(); ydSetMsg("⏹ Recording stopped. Nothing was loaded.", ""); return; }
+    recorder.onstop = function(){
+      release();
+      var type = (mime || "video/webm").split(";")[0];
+      var blob = new Blob(chunks, {type:type});
+      if(got < 1 || !blob.size){ ydSetMsg("⏹ Recording stopped before anything was captured. Nothing was loaded.", ""); return; }
+      var ext = type.indexOf("mp4") !== -1 ? "mp4" : "webm";
+      var base = String(yt.title || ("youtube-" + yt.id))
+        .replace(/[\\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || ("youtube-" + yt.id);
+      var name = base + " (" + ytFmt(range[0]).replace(/:/g, ".") + "-" +
+        ytFmt(range[0] + got).replace(/:/g, ".") + ") recorded." + ext;
+      var file;
+      try{ file = new File([blob], name, {type:type, lastModified:Date.now()}); }
+      catch(e){ file = blob; try{ file.name = name; }catch(e2){} }
+      yt.handoff = ydShiftHandoff(range[0], got, plan);
+      var note = hasAudio ? "" : " It has no sound — next time keep “Also share tab audio” switched on.";
+      ydSetMsg("✔ Recorded " + Math.round(got) + "s and loaded it into the clipper." + note, hasAudio ? "ok" : "err");
+      lkMsg("✔ YouTube clip recorded: " + name + " — " + lkFmtBytes(blob.size) +
+        ". Now press 🚀 Autopilot, or adjust and export.", "ok");
+      loadFile(file);
+    };
+    try{ recorder.stop(); }catch(e){ recorder.onstop(); }
+  }
+  ydRec.stopFn = function(){
+    if(recorder && recorder.state !== "inactive") finish();
+    else fail("⏹ Recording stopped. Nothing was loaded.");
+  };
+  navigator.mediaDevices.getDisplayMedia({
+    video:{ frameRate:30, cursor:"never" }, audio:true,
+    preferCurrentTab:true, selfBrowserSurface:"include"
+  }).then(function(s){
+    stream = s;
+    if(!ydRec.on) throw ydErr("stopped", "STOPPED");
+    var track = s.getVideoTracks()[0];
+    hasAudio = s.getAudioTracks().length > 0;
+    track.addEventListener("ended", function(){ if(ydRec.stopFn) ydRec.stopFn(); });
+    embed.scrollIntoView({block:"center"});
+    if(!track.cropTo) throw ydErr("wrong", "WRONG_TAB");
+    return window.CropTarget.fromElement(embed).then(function(target){ return track.cropTo(target); })
+      .catch(function(){ throw ydErr("wrong", "WRONG_TAB"); });
+  }).then(function(){
+    ydSetMsg("Getting the player ready at " + ytFmt(range[0]) + "… keep the mouse away from the player.", "");
+    return ydRecPlayer(range[0]);
+  }).then(function(){
+    mime = pickMime() || "";
+    try{ recorder = new MediaRecorder(stream, mime ? { mimeType:mime, videoBitsPerSecond:6000000, audioBitsPerSecond:160000 } : undefined); }
+    catch(e){ recorder = new MediaRecorder(stream); mime = recorder.mimeType || ""; }
+    recorder.ondataavailable = function(e){ if(e.data && e.data.size) chunks.push(e.data); };
+    recorder.start(500);
+    lastMove = Date.now();
+    timer = setInterval(function(){
+      var t = range[0], st = 1;
+      try{ t = yt.player.getCurrentTime(); st = yt.player.getPlayerState ? yt.player.getPlayerState() : 1; }catch(e){}
+      if(t !== lastT){ lastT = t; lastMove = Date.now(); }
+      got = Math.max(got, Math.min(len, t - range[0]));
+      ydSetMsg("🔴 Recording " + ytFmt(got) + " of " + ytFmt(len) +
+        " — keep this tab open, do not scroll, and keep the mouse away from the player.", "");
+      if(t >= range[1] - 0.05 || st === 0){ finish(); return; }
+      if(Date.now() - lastMove > 15000){
+        if(got >= 2) finish();
+        else fail("The video stopped playing, so nothing was recorded. Press ▶ on the preview once, then try again.");
+      }
+    }, 150);
+  }).catch(function(e){
+    if(e && e.ydCode === "STOPPED"){ fail("⏹ Recording stopped. Nothing was loaded."); return; }
+    if(e && e.ydCode === "WRONG_TAB"){
+      fail("Please choose “This tab” when the browser asks what to share, then try again."); return;
+    }
+    if(e && e.ydCode){ fail(e.message); return; }
+    if(e && (e.name === "NotAllowedError" || e.name === "AbortError")){
+      fail("⏹ Sharing was cancelled, so nothing was recorded."); return;
+    }
+    fail("Recording could not start in this browser (" + ((e && e.message) || "unknown reason") +
+      "). Use an API key, or drop the video file.");
   });
 }
 function ydFinish(){
